@@ -2,7 +2,8 @@
 #SingleInstance Force
 
 ; win-05410-n: Caps Lock ON の間、スリープ抑止 + 蓋を閉じてもスリープしない常駐ツール。
-; 外部ディスプレイ接続時は、蓋開閉に追従してモニター電源だけをON/OFFする(システムは眠らせない)。
+; 抑止中に一定時間(既定5分)キー/マウス入力が無ければ、OS標準のアイドル経路で全モニターを
+; 実際に電源オフにする(システムは眠らせないので裏の処理は動き続ける)。
 ;
 ; 設計方針:
 ; - 元の電源プランは一切書き換えない。Caps ON のたびに現在のプランを複製し、
@@ -29,9 +30,9 @@
 ; - 異常終了直後は孤児プラン(win-05410-n-temp)が1つ残り得る
 ;   (次回起動時の自己修復・`/cleanup`・Activate()側のガードで実害は限定的)。
 ; - Modern Standby(S0)機種では ES_SYSTEM_REQUIRED の効き方がハードウェア依存になり得る。
-; - 黒画面オーバーレイは見た目だけを暗転させるものであり、キーボード/マウス入力を
-;   ブロックしない(フォーカスを奪わない設計のため)。画面が黒くても背後のアプリは
-;   入力を受け取り続けるので、覗き見防止やロック画面の代替としては使わないこと。
+; - 蓋を閉じても、外部モニターは電源オフ(既定5分無操作)になるまで通常どおり内容を表示し
+;   続ける。目隠し・覗き見防止・ロック画面の代替にはならない(内容を隠したいときは自分で
+;   ロックすること)。
 ; - 現在アクティブなプランが「蓋閉じ=何もしない」かつ win-05410-n の作成マーカー
 ;   (表示名 "win-05410-n-temp") を持たない場合、自動復旧(自己修復・/cleanup)は
 ;   一切書き換えない。ユーザーが意図的に設定した内容を誤って上書きしないためだが、
@@ -44,12 +45,12 @@ LIDACTION   := "5ca83367-6e45-459f-a27b-476b1d01c936"
 ; SUB_VIDEO\VIDEOIDLE = 「次の時間が経過後にディスプレイの電源を切る」秒数。
 SUB_VIDEO := "7516b95f-f776-4464-8c53-06167f40cc99"
 VIDEOIDLE := "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e"
-; 一時プラン(蓋閉じ抑止中)でモニターを実際に電源オフにするまでのアイドル秒数。
+; 抑止中(Caps ON)にモニターを実際に電源オフにするまでのアイドル秒数。
 ; SC_MONITORPOWER(Modern Standbyでシステムごとスタンバイに落ちる)やDDC/CI(ハード依存で無応答の
 ; ことがある)は使わず、OS標準のアイドル・ディスプレイオフ(DPMS)経路に載せる。ES_DISPLAY_REQUIRED
 ; は立てていないので、キー入力が無ければこの秒数後にOSが全モニターを実電源オフにする(システムは
 ; ES_SYSTEM_REQUIREDで起きたまま)。0にするとこの制御をせず、元プランのディスプレイオフ設定を継承する。
-DISPLAY_OFF_SECONDS := 60
+DISPLAY_OFF_SECONDS := 300  ; 5分
 
 ES_CONTINUOUS      := 0x80000000
 ES_SYSTEM_REQUIRED := 0x00000001
@@ -58,20 +59,6 @@ normal := ES_CONTINUOUS
 
 LOW_BATTERY_THRESHOLD := 15  ; %。AC接続が確認できない状態でこれ以下ならwin-05410-nは自ら手を引く
 MAX_RETRY := 5               ; 連続失敗の上限(サーキットブレーカー)
-
-; 蓋閉じ動作を「何もしない」にするだけでは外部ディスプレイ(HDMI等)は点いたままになる。
-; 抑止中(Caps ON)に限り、蓋の開閉イベント自体をOSの電源設定通知(GUID_LIDSWITCH_STATE_CHANGE)
-; で検知し、全モニターを覆う黒い全画面ウィンドウで見た目だけ暗転させる/戻す。
-; 注意: 当初 SC_MONITORPOWER(モニターだけ電源オフ)を使ったが、Modern Standby(S0)機種では
-; このメッセージ送信自体がOSに「システムを低電力待機に入れてよい合図」と解釈され、
-; ES_SYSTEM_REQUIREDを設定していてもシステムごとスタンバイに入ってしまう不具合を実機で確認した
-; (イベントログ Kernel-Power ID 506 の理由が "SC_MONITORPOWER" と記録される)。
-; そのため電源状態に一切触れない黒画面オーバーレイ方式に変更した。
-GUID_LIDSWITCH_STATE_CHANGE := "BA3E0F4D-B817-4094-A2D1-D56379E6A0F3"
-PBT_POWERSETTINGCHANGE      := 0x8013
-WM_POWERBROADCAST           := 0x0218
-lidNotifyHandle := 0  ; 登録失敗時は0のままにし、モニター制御機能だけ無効化する
-lastLidState := 1     ; 1=開いている(既定)。0=閉じている。last(抑止中か)に関わらず常に最新の蓋状態を追跡する
 
 ; --- 保存先(A_LocalAppDataではなくEnvGetを使う。空値・作成失敗を検証する) ---
 localAppData := EnvGet("LOCALAPPDATA")
@@ -202,104 +189,6 @@ UpdateTip(on) {
     A_IconTip := on
         ? "win-05410-n: 抑止中（蓋を閉じてもスリープしません）"
         : "win-05410-n: 待機中"
-}
-
-; =========================================================================
-; 蓋開閉イベント検知 → モニター電源制御(システムはスリープさせない)
-; =========================================================================
-
-RegisterLidNotification() {
-    global GUID_LIDSWITCH_STATE_CHANGE
-    buf := GuidToBuffer(GUID_LIDSWITCH_STATE_CHANGE)
-    if (buf = "")
-        return 0
-    ; DEVICE_NOTIFY_WINDOW_HANDLE = 0。A_ScriptHwndはAutoHotkeyが内部で持つメッセージ受信用ウィンドウ
-    return DllCall("RegisterPowerSettingNotification", "Ptr", A_ScriptHwnd, "Ptr", buf, "UInt", 0, "Ptr")
-}
-
-; lParamはPOWERBROADCAST_SETTING構造体へのポインタ。先頭16バイトがGUID(オフセット0)。
-IsLidGuid(structPtr) {
-    global GUID_LIDSWITCH_STATE_CHANGE
-    return (BufferToGuidString(structPtr) = GUID_LIDSWITCH_STATE_CHANGE)
-}
-
-; 全モニター(仮想スクリーン全体)を覆う黒いウィンドウを1つだけ作り、Show/Hideで使い回す。
-; 電源プランやディスプレイ電源そのものには一切触れないので、Modern Standby誤爆が起きない。
-; +E0x08080020 = WS_EX_NOACTIVATE(フォーカスを奪わない) | WS_EX_TRANSPARENT(ヒットテスト透過)
-;                | WS_EX_LAYERED(0x80000)。WS_EX_TRANSPARENT単独は同一スレッドのウィンドウ間
-; にしか効かず、他プロセスのウィンドウへのクリック透過にはWS_EX_LAYERED併用が必須
-; (欠けていると、オーバーレイ表示中は全マウスクリックがオーバーレイに吸われ背後に届かない)。
-; WS_EX_LAYEREDウィンドウはSetLayeredWindowAttributes(WinSetTransparent)を呼ぶまで描画されない。
-; オーバーレイが何らかの理由で表示されたままになっても、他の操作をブロックしないようにする。
-; 注意: WinSetTransparentは隠しウィンドウを既定(DetectHiddenWindows off)では対象にできず
-; 「Target window not found」で例外→起動時auto-execute全体がクラッシュする。Show前(=まだ表示前)
-; または隠し状態で確実に適用するため、DetectHiddenWindowsを一時的にonにして囲む。
-CreateBlackoutGui() {
-    g := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale +E0x08080020")
-    g.BackColor := "000000"
-    ResizeBlackoutToVirtualScreen(g)
-    prevDHW := A_DetectHiddenWindows
-    DetectHiddenWindows(true)
-    try WinSetTransparent(255, "ahk_id " g.Hwnd)
-    DetectHiddenWindows(prevDHW)
-    g.Show("NoActivate Hide")
-    return g
-}
-
-ResizeBlackoutToVirtualScreen(g) {
-    x := SysGet(76)  ; SM_XVIRTUALSCREEN
-    y := SysGet(77)  ; SM_YVIRTUALSCREEN
-    w := SysGet(78)  ; SM_CXVIRTUALSCREEN
-    h := SysGet(79)  ; SM_CYVIRTUALSCREEN
-    try g.Move(x, y, w, h)
-}
-
-; 抑止中にモニター構成が変わっても(外部ディスプレイの接続/切断・解像度変更)、
-; 次回蓋を閉じたときに全画面を覆えるよう、仮想スクリーンサイズを追従させる。
-OnDisplayChange(wParam, lParam, msg, hwnd) {
-    global blackoutGui
-    try ResizeBlackoutToVirtualScreen(blackoutGui)
-}
-
-ShowBlackout() {
-    global blackoutGui
-    try blackoutGui.Show("NoActivate")
-}
-
-HideBlackout() {
-    global blackoutGui
-    try blackoutGui.Hide()
-}
-
-; 蓋状態は常に記録するが、黒画面の表示/非表示は抑止中(last=1)のときだけ追従させる。
-; 抑止中でなければ元の電源プランの挙動(通常スリープ等)に委ねるため画面には触れない。
-OnPowerBroadcast(wParam, lParam, msg, hwnd) {
-    global last, lastLidState, PBT_POWERSETTINGCHANGE
-    if (wParam != PBT_POWERSETTINGCHANGE)
-        return
-    ; NULLのみ防御可能(他プロセスが不正な非NULLアドレスを送った場合はデリファレンスで
-    ; クラッシュし得るが、同一ユーザー権限プロセスは元々TerminateProcess等で同じ結果を
-    ; 直接起こせるため、既知の限界(L38)と同じ信頼境界内であり新たなリスクは生まない)。
-    if (lParam = 0)
-        return
-    if !IsLidGuid(lParam)
-        return
-    ; POWERBROADCAST_SETTING: GUID(16) + DataLength(4, offset16) + Data[](offset20)
-    ; GUID_LIDSWITCH_STATE_CHANGE のDataはDWORD(4バイト)で値は0/1のみと定義されている。
-    ; 長さが一致しない・0/1以外の値は不正なメッセージとみなして無視する。
-    dataLen := NumGet(lParam, 16, "UInt")
-    if (dataLen != 4)
-        return
-    lidOpen := NumGet(lParam, 20, "UInt")  ; 0=閉じた, 1=開いた
-    if (lidOpen != 0 && lidOpen != 1)
-        return
-    lastLidState := lidOpen
-    if (last != 1)
-        return
-    if lidOpen
-        HideBlackout()
-    else
-        ShowBlackout()
 }
 
 ; =========================================================================
@@ -761,26 +650,13 @@ StartupSelfHeal() {
 ; メインループ
 ; =========================================================================
 
-; last はOnMessage登録より前に初期化する。登録直後〜StartupSelfHeal()完了までの間に
-; メッセージが届いた場合でも、未初期化のglobalを読まないようにするため。
-last := 0
-
-blackoutGui := CreateBlackoutGui()
-OnMessage(0x007E, OnDisplayChange)  ; WM_DISPLAYCHANGE: モニター構成変更時にオーバーレイのサイズを追従させる
-
-lidNotifyHandle := RegisterLidNotification()
-if (lidNotifyHandle = 0)
-    TrayTip("win-05410-n: 蓋開閉イベントの検知に失敗しました。スリープ抑止のみ有効で、外部モニターの自動消灯には追従しません。", "win-05410-n - 警告")
-else
-    OnMessage(WM_POWERBROADCAST, OnPowerBroadcast)
-
 last := StartupSelfHeal()
 UpdateTip(last)
 SetTimer(Tick, 1000)
 Tick()  ; SetTimerの初回発火(最大1秒後)を待たず、起動直後の状態を即座に評価する
 
 Tick() {
-    global last, retryCount, MAX_RETRY, lastLidState, lastActivateBlocked
+    global last, retryCount, MAX_RETRY, lastActivateBlocked
 
     try {
         ; サーキットブレーカー: 連続失敗が上限に達したら、電源プラン復元を1回試みてから安全に停止する。
@@ -792,8 +668,7 @@ Tick() {
             try restored := Deactivate()
             try DllCall("SetThreadExecutionState", "UInt", normal)
             try SetCapsLockState("Off")
-            try HideBlackout()
-            last := 0  ; ShowFatalのMsgBox待機中もOnPowerBroadcastがオーバーレイを追従させないようにする
+            last := 0
             msg := restored
                 ? "win-05410-n: エラーが連続したため安全のため停止しました。電源プランは元に戻しました。"
                 : "win-05410-n: エラーが連続したため安全のため停止しました。電源プランを手動でご確認ください(タスクバーの電源アイコン、または `win-05410-n.ahk /cleanup`)。"
@@ -807,7 +682,6 @@ Tick() {
         if (last = 1 && !on) {
             if Deactivate() {
                 DllCall("SetThreadExecutionState", "UInt", normal)
-                HideBlackout()
                 last := 0
                 UpdateTip(0)
                 ClearShown()
@@ -830,7 +704,6 @@ Tick() {
                 ; 戻り値に関わらずここで一度呼んで委ねる。
                 Deactivate()
                 DllCall("SetThreadExecutionState", "UInt", normal)
-                HideBlackout()
                 last := 0
                 UpdateTip(0)
                 ShowOnce("win-05410-n: 電源プランが外部要因で変更されたため抑止を解除しました。再度Caps Lockで有効化してください。", false)
@@ -842,7 +715,6 @@ Tick() {
                 ok := Deactivate()
                 DllCall("SetThreadExecutionState", "UInt", normal)
                 SetCapsLockState("Off")
-                HideBlackout()
                 if ok {
                     last := 0
                     UpdateTip(0)
@@ -867,10 +739,6 @@ Tick() {
                 last := 1
                 UpdateTip(1)
                 ClearShown()
-                ; 蓋が既に閉じた状態でCaps ONされた場合、次のOnPowerBroadcastを待たずに
-                ; 有効化した瞬間に黒画面を反映する。
-                if (lastLidState = 0)
-                    ShowBlackout()
             } else if !lastActivateBlocked {
                 ; lastActivateBlocked=true(現在プランが既に蓋閉じ無効化・ユーザー設定の可能性)は
                 ; 再試行しても解消しない構造的な状態なので、サーキットブレーカーを誤発動させない。
@@ -890,13 +758,7 @@ Tick() {
 }
 
 ExitHandler(*) {
-    global lidNotifyHandle, blackoutGui
     ; 各後片付けステップを個別のtryで囲み、1ステップの失敗が他ステップを止めないようにする
     try DllCall("SetThreadExecutionState", "UInt", 0x80000000)
     try Deactivate()
-    try blackoutGui.Destroy()
-    try {
-        if lidNotifyHandle
-            DllCall("UnregisterPowerSettingNotification", "Ptr", lidNotifyHandle)
-    }
 }
