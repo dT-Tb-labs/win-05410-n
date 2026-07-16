@@ -1,0 +1,15 @@
+# Build artifacts (Ahk2Exe output)
+*.exe
+
+# Local state / journal (never commit; created at runtime under %LOCALAPPDATA%)
+state.ini
+state.ini.*
+*.corrupt-*
+*.untrusted-*
+
+# Editor / OS cruft
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
