@@ -40,6 +40,17 @@
 SUB_BUTTONS := "4f971e89-eebd-4455-a8de-9e59040e7347"
 LIDACTION   := "5ca83367-6e45-459f-a27b-476b1d01c936"
 
+; ディスプレイ電源オフのアイドル時間設定(電源プラン内)。
+; SUB_VIDEO\VIDEOIDLE = 「次の時間が経過後にディスプレイの電源を切る」秒数。
+SUB_VIDEO := "7516b95f-f776-4464-8c53-06167f40cc99"
+VIDEOIDLE := "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e"
+; 一時プラン(蓋閉じ抑止中)でモニターを実際に電源オフにするまでのアイドル秒数。
+; SC_MONITORPOWER(Modern Standbyでシステムごとスタンバイに落ちる)やDDC/CI(ハード依存で無応答の
+; ことがある)は使わず、OS標準のアイドル・ディスプレイオフ(DPMS)経路に載せる。ES_DISPLAY_REQUIRED
+; は立てていないので、キー入力が無ければこの秒数後にOSが全モニターを実電源オフにする(システムは
+; ES_SYSTEM_REQUIREDで起きたまま)。0にするとこの制御をせず、元プランのディスプレイオフ設定を継承する。
+DISPLAY_OFF_SECONDS := 60
+
 ES_CONTINUOUS      := 0x80000000
 ES_SYSTEM_REQUIRED := 0x00000001
 awake  := ES_CONTINUOUS | ES_SYSTEM_REQUIRED
@@ -436,7 +447,7 @@ CleanupScheme(guid) {
 ; originalGuid を複製し(複製先GUIDはOSが払い出す)、蓋閉じ動作だけ0に変更する。
 ; 成功時は複製先GUIDを返す。失敗時は作成物をロールバックして "" を返す。
 CreateTempScheme(originalGuid) {
-    global SUB_BUTTONS, LIDACTION
+    global SUB_BUTTONS, LIDACTION, SUB_VIDEO, VIDEOIDLE, DISPLAY_OFF_SECONDS
 
     if !IsGuid(originalGuid)
         return ""
@@ -484,6 +495,18 @@ CreateTempScheme(originalGuid) {
     if !VerifyLidZero(destGuid) {
         DeleteUnverifiedScheme(destGuid)
         return ""
+    }
+
+    ; ディスプレイ電源オフのアイドル秒数を短く設定する(ベストエフォート)。これで蓋を閉じて
+    ; 入力が無ければ、OSが標準のアイドル経路で全モニターを実際に電源オフにする(SC_MONITORPOWER
+    ; 不使用=Modern Standby誤爆なし)。書込み失敗しても抑止自体は成立するので致命的には扱わない。
+    if (DISPLAY_OFF_SECONDS > 0) {
+        vidSubBuf := GuidToBuffer(SUB_VIDEO)
+        vidSetBuf := GuidToBuffer(VIDEOIDLE)
+        if (vidSubBuf != "" && vidSetBuf != "") {
+            DllCall("powrprof.dll\PowerWriteACValueIndex", "Ptr", 0, "Ptr", destBuf, "Ptr", vidSubBuf, "Ptr", vidSetBuf, "UInt", DISPLAY_OFF_SECONDS)
+            DllCall("powrprof.dll\PowerWriteDCValueIndex", "Ptr", 0, "Ptr", destBuf, "Ptr", vidSubBuf, "Ptr", vidSetBuf, "UInt", DISPLAY_OFF_SECONDS)
+        }
     }
 
     return destGuid
