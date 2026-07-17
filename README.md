@@ -48,13 +48,11 @@ It runs in the tray (tooltip shows "待機中 / 抑止中" = idle / active).
 
 ### Start automatically at logon
 
-1. `Win + R` → `shell:startup` to open the Startup folder.
-2. Create a shortcut there whose **Target** is (don't rely on the `.ahk` file association):
-   ```
-   "<path to AutoHotkey64.exe>" "<path to win-05410-n.ahk>"
-   ```
+On **first run** the tool asks (once) whether to register itself to run at logon. You can also toggle it any time from the **tray menu → "ログオン時に自動起動"** (checkmark = registered). It creates/removes a shortcut in your Startup folder pointing at the current script — no admin needed.
 
-> This starts *after* logon — it is not a pre-logon or service start.
+Prefer to do it manually? `Win + R` → `shell:startup`, then create a shortcut whose **Target** is `"<path to AutoHotkey64.exe>" "<path to win-05410-n.ahk>"`.
+
+> This starts *after* logon — it is not a pre-logon or service start. If you move the `.ahk`, re-toggle from the tray to fix the shortcut path.
 
 ## Usage
 
@@ -75,7 +73,7 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 ### Uninstall (in this order)
 
-1. Delete the Startup shortcut.
+1. Turn off auto-start from the tray menu ("ログオン時に自動起動"), or delete the Startup shortcut.
 2. **Exit normally** from the tray icon (this runs the restore).
 3. Run `/cleanup` once, just in case.
 4. Optionally delete `%LOCALAPPDATA%\win-05410-n\`.
@@ -147,10 +145,11 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 ### ログオン時に自動起動
 
-1. `Win + R` → `shell:startup`。
-2. `.ahk` の関連付け任せにせず、リンク先を `"<AutoHotkey64.exe>" "<win-05410-n.ahk>"` にしたショートカットを置く。
+**初回起動時**に「ログオン時に自動起動するか」を1度だけ尋ねる。**トレイメニュー →「ログオン時に自動起動」**でいつでも切替可(チェック=登録中)。現在のスクリプトを指すショートカットをスタートアップフォルダに作成/削除する(管理者権限不要)。
 
-> ログオン**後**の起動で、ログオン前起動・サービス化ではない。
+手動でやるなら `Win + R` → `shell:startup` で、リンク先を `"<AutoHotkey64.exe>" "<win-05410-n.ahk>"` にしたショートカットを置く。
+
+> ログオン**後**の起動で、ログオン前起動・サービス化ではない。`.ahk` を移動したらトレイから再トグルするとパスが直る。
 
 ## 使い方
 
@@ -165,7 +164,7 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 ### アンインストール(この順で)
 
-1. スタートアップのショートカット削除。
+1. トレイメニュー「ログオン時に自動起動」をオフ(またはスタートアップのショートカット削除)。
 2. トレイから**通常終了**(復元が走る)。
 3. 念のため `/cleanup` を1回。
 4. 必要なら `%LOCALAPPDATA%\win-05410-n\` 削除。

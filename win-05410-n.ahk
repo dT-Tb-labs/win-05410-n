@@ -208,6 +208,91 @@ UpdateTip(on) {
 }
 
 ; =========================================================================
+; ログオン時自動起動(スタートアップ登録) — 勝手には登録せず、初回オプトイン + トレイトグル
+; =========================================================================
+
+; A_Startup = 現ユーザーのスタートアップフォルダ。管理者権限不要。
+StartupLnkPath() {
+    return A_Startup "\win-05410-n.lnk"
+}
+
+IsStartupRegistered() {
+    return FileExist(StartupLnkPath()) ? true : false
+}
+
+; 現在の実行ファイル/スクリプトを指すショートカットを作成(既存は上書き=パス修正も兼ねる)。
+; コンパイル版(.exe)ならexe直、未コンパイルならAutoHotkey本体+スクリプトパスを引数に。
+RegisterStartup() {
+    try {
+        sc := ComObject("WScript.Shell").CreateShortcut(StartupLnkPath())
+        if A_IsCompiled {
+            sc.TargetPath := A_ScriptFullPath
+            sc.Arguments := ""
+        } else {
+            sc.TargetPath := A_AhkPath
+            sc.Arguments := '"' A_ScriptFullPath '"'
+        }
+        sc.WorkingDirectory := A_ScriptDir
+        sc.Description := "win-05410-n"
+        sc.Save()
+        return IsStartupRegistered()
+    } catch {
+        return false
+    }
+}
+
+UnregisterStartup() {
+    try {
+        if FileExist(StartupLnkPath())
+            FileDelete(StartupLnkPath())
+        return !IsStartupRegistered()
+    } catch {
+        return false
+    }
+}
+
+UpdateStartupMenuCheck() {
+    if IsStartupRegistered()
+        A_TrayMenu.Check("ログオン時に自動起動")
+    else
+        A_TrayMenu.Uncheck("ログオン時に自動起動")
+}
+
+ToggleStartup(*) {
+    if IsStartupRegistered() {
+        if UnregisterStartup()
+            TrayTip("win-05410-n: 自動起動を解除しました。", "win-05410-n")
+        else
+            TrayTip("win-05410-n: 自動起動の解除に失敗しました。", "win-05410-n - エラー")
+    } else {
+        if RegisterStartup()
+            TrayTip("win-05410-n: 自動起動に登録しました(次回ログオンから)。", "win-05410-n")
+        else
+            TrayTip("win-05410-n: 自動起動の登録に失敗しました。", "win-05410-n - エラー")
+    }
+    UpdateStartupMenuCheck()
+}
+
+; トレイメニューにトグルを足し、初回起動時のみ未登録なら登録を提案する(以後は尋ねない)。
+SetupStartupMenu() {
+    global dataDir
+    A_TrayMenu.Add()  ; 区切り線
+    A_TrayMenu.Add("ログオン時に自動起動", ToggleStartup)
+    UpdateStartupMenuCheck()
+
+    marker := dataDir "\.installed"
+    if FileExist(marker)
+        return
+    try FileAppend("1", marker)
+    if IsStartupRegistered()
+        return  ; 既に(手動等で)登録済みなら尋ねない
+    res := MsgBox("win-05410-n をログオン時に自動起動するよう登録しますか?`n(あとでトレイメニューからいつでも変更できます)", "win-05410-n - セットアップ", "YesNo Icon?")
+    if (res = "Yes")
+        RegisterStartup()
+    UpdateStartupMenuCheck()
+}
+
+; =========================================================================
 ; 蓋開閉イベント検知 → モニター電源制御(システムはスリープさせない)
 ; =========================================================================
 
@@ -779,6 +864,7 @@ else
 
 last := StartupSelfHeal()
 UpdateTip(last)
+SetupStartupMenu()
 SetTimer(Tick, 1000)
 Tick()  ; SetTimerの初回発火(最大1秒後)を待たず、起動直後の状態を即座に評価する
 
