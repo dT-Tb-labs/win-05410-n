@@ -1,122 +1,193 @@
 # win-05410-n
 
-**Keep a Windows laptop awake with the lid closed — while Caps Lock is ON — and black out all monitors on lid close.**
-A single-file AutoHotkey v2 tray tool. UI messages are in Japanese.
+**Keep a Windows laptop awake with the lid closed — only while Caps Lock is ON — black out all monitors on lid close, and physically power the monitors off after a few minutes of no input.**
 
-Caps Lock を ON にしている間だけ、ノートPCの蓋を閉じてもスリープしないようにする常駐ツールです。
-外部ディスプレイ(HDMI等)を繋いでいるときは、蓋の開閉に追従して全モニターを黒い画面で覆い/戻します(システムは眠らせないので、裏で動いているアプリ — ビルドやダウンロード、Claude Code 等 — は動き続けます)。
+A single-file [AutoHotkey v2](https://www.autohotkey.com/) tray tool. **The tray/notification UI is in Japanese** (the tool works regardless of your Windows language; only the message text is Japanese).
+
+> 日本語の説明は [下の「日本語」セクション](#日本語) にあります。
 
 ---
+
+## What it does
+
+- While **Caps Lock is ON**, closing the lid does **not** put the PC to sleep.
+- Turning **Caps Lock OFF** restores your original power plan.
+- While active, closing the lid covers **all monitors (including external HDMI displays) with a full-screen black overlay**, and opening the lid removes it. This is an instant visual blackout; it does not touch display power at that moment.
+- While active, after **a set idle time (default 5 minutes) with no keyboard/mouse input**, the OS turns off all monitors via its normal idle path (real power saving). The system stays awake, so background work keeps running. Any input restores the display.
+  - It does **not** use `SC_MONITORPOWER` (which drops Modern-Standby machines to full standby). It relies on the OS idle display-off (DPMS), which is safe.
+  - The delay is the `DISPLAY_OFF_SECONDS` constant near the top of the script (default `300`). Set `0` to disable and inherit your plan's display-off setting.
+  - **Important:** while any app holds a *DISPLAY power request* (screen capture, video playback, some conferencing apps, anything using `ES_DISPLAY_REQUIRED`), Windows keeps the display on and ignores this timeout. Check holders with `powercfg /requests` (admin). **The black overlay still blacks out the screen on lid close even in that case.**
+- If the battery is low (default ≤15% and AC not confirmed), it disengages on its own to stay safe.
+
+### Safety-oriented design
+
+- **Your original power plan is never modified.** On each Caps ON it *duplicates* the current plan, changes only the duplicate's lid-close action to "do nothing", and activates it. On OFF it switches back and deletes the duplicate.
+- All power-plan operations go through the native `powrprof.dll` API — no `powercfg.exe` / `cmd.exe` subprocesses.
+- A restore journal is kept at `%LOCALAPPDATA%\win-05410-n\state.ini` (GUIDs only).
+- Startup self-heal and a manual `/cleanup` argument recover from abnormal exits or a corrupt journal.
+
+## Requirements
+
+- Windows 10 / 11
+- [AutoHotkey v2.0+](https://www.autohotkey.com/) (does **not** run on v1)
+- **No administrator rights** required (it only touches your own user's power plans).
+
+Tested on: Windows 11, internal + HDMI external display, Modern Standby (S0) hardware.
+
+## Install / Run
+
+1. Install [AutoHotkey v2](https://www.autohotkey.com/).
+2. Put `win-05410-n.ahk` anywhere (e.g. `C:\tools\win-05410-n\`).
+3. Double-click it, or run:
+   ```
+   "<path to AutoHotkey64.exe>" "<path to win-05410-n.ahk>"
+   ```
+   `AutoHotkey64.exe` location varies, e.g. `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` or `%LOCALAPPDATA%\Programs\AutoHotkey\v2\AutoHotkey64.exe`.
+
+It runs in the tray (tooltip shows "待機中 / 抑止中" = idle / active).
+
+### Start automatically at logon
+
+1. `Win + R` → `shell:startup` to open the Startup folder.
+2. Create a shortcut there whose **Target** is (don't rely on the `.ahk` file association):
+   ```
+   "<path to AutoHotkey64.exe>" "<path to win-05410-n.ahk>"
+   ```
+
+> This starts *after* logon — it is not a pre-logon or service start.
+
+## Usage
+
+- **Enable:** Caps Lock **ON**.
+- **Disable:** Caps Lock **OFF**.
+
+While active, closing the lid blacks out all monitors; after 5 min idle they power off; any input restores them.
+
+## Recovery / Uninstall
+
+### `/cleanup` (recover without the resident process)
+
+If a plan is somehow left in the "lid close = do nothing" state, run:
+```
+"<path to AutoHotkey64.exe>" "<path to win-05410-n.ahk>" /cleanup
+```
+It restores the original plan from the journal if present; otherwise it just writes the current plan's lid-close action back to Sleep (the original plan *name* can't be recovered).
+
+### Uninstall (in this order)
+
+1. Delete the Startup shortcut.
+2. **Exit normally** from the tray icon (this runs the restore).
+3. Run `/cleanup` once, just in case.
+4. Optionally delete `%LOCALAPPDATA%\win-05410-n\`.
+
+> **Note:** Task Manager's "End task" does **not** run the exit-time restore. Always exit from the tray.
+
+## Known limitations / notes
+
+- **Not a privacy screen or lock.** With the lid closed, external monitors keep showing their content until they power off (default 5 min idle). Lock yourself (Win+L) if you need to hide content.
+- **Power-off is idle-based, not instant,** and is suppressed while any app holds a DISPLAY power request (see above). The black overlay is the instant, always-works part.
+- **Caps Lock is the switch.** If Caps is already ON at startup, suppression may engage unintentionally.
+- **Modern Standby (S0)** hardware may make sleep suppression behave hardware-dependently.
+- **No restore on force-kill.** End task / crash / power loss skip the exit-time restore, and one temp plan (`win-05410-n-temp`) may remain. Startup self-heal or `/cleanup` reclaims it; if the journal is corrupt, the original plan *name* may not be recoverable.
+- **Same-user spoofing not prevented.** The friendly-name marker (`win-05410-n-temp`) ownership check guards against corruption, coincidence, and overwriting a user-set "do nothing"; it does not defend against another same-privilege process forging the marker.
+- **Don't run renamed copies concurrently** — they share the state file and can conflict. Run a single instance.
+- **Managed/work devices** may conflict with organizational power policies.
+
+## Privacy
+
+- No network, no telemetry, no external process launches.
+- `%LOCALAPPDATA%\win-05410-n\state.ini` stores power-plan **GUIDs only** — no personal data.
+
+## License
+
+[MIT](LICENSE) — commercial use, modification, redistribution permitted. No warranty.
+
+---
+
+<a name="日本語"></a>
+
+# 日本語
+
+**Caps Lock を ON にしている間だけ、ノートPCの蓋を閉じてもスリープしないようにする常駐ツール。** 蓋を閉じると全モニターを黒い全画面で覆い、数分間無操作ならモニターを実際に電源オフにする。単一ファイルの [AutoHotkey v2](https://www.autohotkey.com/) 製。**トレイ/通知のUIは日本語**(機能はWindowsの言語に依存しない)。
 
 ## 何をするか
 
-- **Caps Lock ON** の間だけ「蓋を閉じてもスリープしない」を有効化します。
-- **Caps Lock OFF** で元の電源プランに戻します。
-- 有効化中に蓋を閉じると、全モニター(接続中の外部ディスプレイ含む)を**黒い全画面オーバーレイ**で覆い、蓋を開けると戻します。
-  - これは「見た目を暗転させる」即時の反応で、この瞬間はディスプレイ電源には触れません。
-- 有効化中は、**一定時間(既定5分)キー/マウス入力が無ければ、OS標準のアイドル経路で全モニターを実際に電源オフ**にします(消費電力を止めます)。システムは起きたままなので裏の処理は止まりません。入力または蓋を開けると復帰します。
-  - モニター電源を切る合図に `SC_MONITORPOWER` は使いません(Modern Standby機ではシステムごとスタンバイに落ちる不具合があるため)。OSのアイドル・ディスプレイオフ(DPMS)に載せることで安全に電源オフします。
-  - 秒数はスクリプト冒頭の `DISPLAY_OFF_SECONDS`(既定300=5分)で変更できます。`0` にするとこの制御をせず元プランのディスプレイオフ設定を継承します。
-  - **注意(重要)**: 他アプリが「DISPLAY電源要求」(画面キャプチャ・動画再生・一部の会議アプリ・`ES_DISPLAY_REQUIRED` を使うアプリ)を保持している間は、Windows の仕様上このタイムアウトが無視され実電源オフになりません。保持元は管理者権限の `powercfg /requests` で確認できます。**その場合でも蓋閉じ時の黒画面オーバーレイで見た目は暗転します。**
-  - このアイドル・オフは「蓋を閉じている間」に限らず、**Caps ON の間ずっと**有効です(蓋を開けて使用中でも5分無操作なら消灯します。操作していれば消えません)。
-- バッテリー残量が低い(既定15%以下・AC未接続)場合は、自ら抑止を解除して安全側に倒します。
+- **Caps Lock ON** の間だけ「蓋を閉じてもスリープしない」を有効化。
+- **Caps Lock OFF** で元の電源プランに戻す。
+- 有効化中に蓋を閉じると全モニター(外部HDMI含む)を**黒い全画面オーバーレイ**で覆い、開けると戻す。即時の見た目の暗転で、この瞬間はディスプレイ電源には触れない。
+- 有効化中、**一定時間(既定5分)無操作**なら、OS標準のアイドル経路で全モニターを実際に電源オフにする(システムは起きたまま=裏の処理は継続)。入力で復帰。
+  - `SC_MONITORPOWER`(Modern Standby機でシステムごとスタンバイに落ちる)は使わず、OSのアイドル・ディスプレイオフ(DPMS)に載せる。
+  - 秒数はスクリプト冒頭 `DISPLAY_OFF_SECONDS`(既定300)。`0` で無効化(元プラン設定を継承)。
+  - **重要**: 他アプリが「DISPLAY電源要求」(画面キャプチャ・動画再生・一部会議アプリ・`ES_DISPLAY_REQUIRED` 使用アプリ)を保持中は、Windows仕様でこのタイムアウトが無視され実電源オフにならない(`powercfg /requests` で確認)。**その場合でも蓋閉じ時の黒オーバーレイで見た目は暗転する。**
+- バッテリー残量が低い(既定15%以下・AC未確認)場合は自ら抑止解除。
 
 ### 設計上の要点(安全性)
 
-- **元の電源プランは書き換えません。** Caps ON のたびに現在のプランを複製し、複製側だけ蓋閉じ動作を「何もしない」に変更してアクティブにします。OFF で元に戻し、複製は削除します。
-- 電源プラン操作はすべて `powrprof.dll` のネイティブAPI経由です(`powercfg.exe`/`cmd.exe` を起動しません)。
-- 復元用ジャーナルを `%LOCALAPPDATA%\win-05410-n\state.ini` に保存します(中身はGUIDのみ)。
-- 異常終了や状態ファイル破損に備え、起動時の自己修復と手動復旧コマンド `/cleanup` を備えています。
-
----
+- **元の電源プランは書き換えない。** Caps ON のたびに現在のプランを複製し、複製側だけ蓋閉じ動作を「何もしない」に変えてアクティブ化。OFF で戻し複製削除。
+- 電源プラン操作はすべて `powrprof.dll` ネイティブAPI(`powercfg.exe`/`cmd.exe` 不使用)。
+- 復元用ジャーナルは `%LOCALAPPDATA%\win-05410-n\state.ini`(中身はGUIDのみ)。
+- 起動時自己修復と手動復旧 `/cleanup` を装備。
 
 ## 動作要件
 
 - Windows 10 / 11
-- [AutoHotkey v2.0 以降](https://www.autohotkey.com/)(v1 では動作しません)
-- 管理者権限は**不要**です(自分のユーザーの電源プランを操作するだけ)。
+- [AutoHotkey v2.0 以降](https://www.autohotkey.com/)(v1不可)
+- 管理者権限**不要**。
 
-実機確認済み: Windows 11、内蔵ディスプレイ + HDMI外部ディスプレイ構成、Modern Standby(S0)機種。
-
----
+実機確認済み: Windows 11、内蔵 + HDMI外部ディスプレイ、Modern Standby(S0)機種。
 
 ## インストール / 起動
 
-1. [AutoHotkey v2](https://www.autohotkey.com/) をインストールします。
-2. `win-05410-n.ahk` を任意のフォルダに置きます(例: `C:\tools\win-05410-n\`)。
-3. `.ahk` をダブルクリックするか、以下で起動します:
-   ```
-   "<AutoHotkey64.exe のパス>" "<win-05410-n.ahk のパス>"
-   ```
-   AutoHotkey64.exe の場所は環境により異なります(例):
-   - `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe`
-   - `%LOCALAPPDATA%\Programs\AutoHotkey\v2\AutoHotkey64.exe`
+1. [AutoHotkey v2](https://www.autohotkey.com/) をインストール。
+2. `win-05410-n.ahk` を任意のフォルダに配置(例 `C:\tools\win-05410-n\`)。
+3. ダブルクリック、または `"<AutoHotkey64.exe のパス>" "<win-05410-n.ahk のパス>"` で起動。
+   - AutoHotkey64.exe の場所例: `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` / `%LOCALAPPDATA%\Programs\AutoHotkey\v2\AutoHotkey64.exe`
 
-起動するとタスクトレイに常駐します(トレイのツールチップで「待機中 / 抑止中」を確認できます)。
+タスクトレイに常駐(ツールチップで「待機中 / 抑止中」)。
 
-### ログオン時に自動起動する
+### ログオン時に自動起動
 
-1. `Win + R` → `shell:startup` を実行してスタートアップフォルダを開きます。
-2. そこに `win-05410-n.ahk` へのショートカットを作成します。
-   - ショートカットの「リンク先」は、`.ahk` の関連付け任せにせず次を推奨します:
-     ```
-     "<AutoHotkey64.exe のパス>" "<win-05410-n.ahk のパス>"
-     ```
+1. `Win + R` → `shell:startup`。
+2. `.ahk` の関連付け任せにせず、リンク先を `"<AutoHotkey64.exe>" "<win-05410-n.ahk>"` にしたショートカットを置く。
 
-> log**on** 後に起動するだけで、ログオン前起動やサービス化ではありません。
-
----
+> ログオン**後**の起動で、ログオン前起動・サービス化ではない。
 
 ## 使い方
 
-- **有効化**: Caps Lock を **ON**。
-- **解除**: Caps Lock を **OFF**。
-
-抑止中に蓋を閉じると外部ディスプレイ含め黒くなり、開けると戻ります。
-
----
+- **有効化**: Caps Lock **ON** / **解除**: **OFF**。
+- 抑止中に蓋を閉じると全モニターが黒くなり、5分無操作で電源オフ、入力で復帰。
 
 ## 復旧 / アンインストール
 
-### `/cleanup`(常駐プロセスなしでの復旧)
+### `/cleanup`
 
-万一、電源プランが「蓋閉じ=何もしない」のまま残ってしまった場合は、次を実行すると安全な状態に戻せます:
-```
-"<AutoHotkey64.exe のパス>" "<win-05410-n.ahk のパス>" /cleanup
-```
-ジャーナルが残っていれば元のプランへ復元し、無ければ現在のプランの蓋閉じ設定だけをスリープ(既定)に書き戻します(元のプラン名までは復元できません)。
+電源プランが「蓋閉じ=何もしない」のまま残った場合: `"<AutoHotkey64.exe>" "<win-05410-n.ahk>" /cleanup`。ジャーナルがあれば元プラン復元、無ければ現在プランの蓋閉じ設定だけをスリープに戻す(元のプラン名は復元不可)。
 
-### アンインストール手順(この順序で)
+### アンインストール(この順で)
 
-1. スタートアップのショートカットを削除。
-2. トレイアイコンから **通常終了**(復元処理が走ります)。
-3. 念のため `/cleanup` を1回実行。
-4. 必要なら `%LOCALAPPDATA%\win-05410-n\` フォルダを削除。
+1. スタートアップのショートカット削除。
+2. トレイから**通常終了**(復元が走る)。
+3. 念のため `/cleanup` を1回。
+4. 必要なら `%LOCALAPPDATA%\win-05410-n\` 削除。
 
-> **注意**: タスクマネージャーの「タスクの終了」は終了時の復元処理(ExitHandler)を実行しません。必ずトレイから通常終了してください。
-
----
+> **注意**: タスクマネージャーの「タスクの終了」は終了時復元を実行しない。必ずトレイから通常終了。
 
 ## 既知の限界 / 注意
 
-- **黒画面オーバーレイはロック画面ではありません。** 見た目を暗転させるだけで、背後のアプリはキーボード/マウス入力を受け取り続けます。覗き見防止・画面ロックの代替には使えません。
-- **黒画面でもモニター自体の消費電力は止まりません**(電源には触れないため)。
-- **Caps Lock 状態が制御スイッチ**です。起動時に既に Caps ON だと、意図せず抑止が有効化されることがあります。
-- **Modern Standby(S0)機種**では、スリープ抑止の効き方がハードウェア依存になり得ます。
-- **強制終了時の復元不可**: End Task・クラッシュ・電源断では終了時の復元処理が走らず、一時電源プラン(`win-05410-n-temp`)が1つ残り得ます。次回起動時の自己修復か `/cleanup` で回収されますが、状態ファイルが破損している場合は元のプラン名まで戻せないことがあります。
-- **同一ユーザー権限内の偽装は防げません**: 表示名マーカー(`win-05410-n-temp`)による所有判定は、破損・偶然の誤認・ユーザー設定の誤上書きを防ぐためのものです。同一ユーザー権限で動く別プロセスがこのマーカーを偽装することまでは防げません(悪意ある同権限プロセスへの防御ではありません)。
-- **改名コピーの同時実行は避けてください**: 別名でコピーした複製を同時に常駐させると、状態ファイル(共有)を巡って競合し得ます。単一のスクリプトとして運用してください。
-- **業務/管理対象端末**では、組織の電源ポリシーと競合する可能性があります。
-
----
+- **目隠し・ロック画面ではない。** 蓋を閉じても外部モニターは電源オフ(既定5分)まで内容を表示。隠したいときは自分でロック(Win+L)。
+- **電源オフはアイドル基準・即時でない**うえ、DISPLAY電源要求を持つアプリがある間は抑止される(上記)。即時・確実なのは黒オーバーレイの方。
+- **Caps Lock が制御スイッチ。** 起動時に既にCaps ONだと意図せず有効化され得る。
+- **Modern Standby(S0)機種**ではスリープ抑止の効きがハード依存になり得る。
+- **強制終了時は復元不可。** End Task・クラッシュ・電源断は終了時復元をスキップし、一時プラン(`win-05410-n-temp`)が1つ残り得る。次回起動の自己修復か `/cleanup` で回収(ジャーナル破損時は元プラン名まで戻せないことがある)。
+- **同一ユーザー権限内の偽装は防げない。** マーカー(`win-05410-n-temp`)による所有判定は破損・偶然・ユーザー設定の誤上書き防止用。同権限の別プロセスによる偽装までは防げない。
+- **改名コピーの同時実行は避ける**(状態ファイル共有で競合)。単一運用。
+- **業務/管理対象端末**では組織の電源ポリシーと競合し得る。
 
 ## プライバシー
 
-- ネットワーク通信・テレメトリ・外部プロセス起動は**行いません**。
-- `%LOCALAPPDATA%\win-05410-n\state.ini` に保存するのは電源プランの**GUIDのみ**で、個人情報は含みません。
-
----
+- ネットワーク通信・テレメトリ・外部プロセス起動なし。
+- `state.ini` は電源プランの**GUIDのみ**保存、個人情報なし。
 
 ## ライセンス
 
-[MIT License](LICENSE) — 商用利用・改変・再配布可。無保証。
+[MIT](LICENSE) — 商用利用・改変・再配布可。無保証。
