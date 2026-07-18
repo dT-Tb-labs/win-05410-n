@@ -4,6 +4,8 @@
 
 A single-file [AutoHotkey v2](https://www.autohotkey.com/) tray tool. UI messages are in English.
 
+*Also known as / useful if you're searching for: **clamshell mode for Windows**, run a laptop with the **lid closed / lid shut**, **keep laptop awake / prevent sleep on lid close**, **external-monitor-only** setup, disable "lid close = sleep", keep builds/downloads/SSH/Claude Code running with the lid down — without editing your power plan by hand.*
+
 > 日本語の説明は [下の「日本語」セクション](#日本語) にあります。
 
 ---
@@ -95,6 +97,10 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 - No network, no telemetry, no external process launches.
 - `%LOCALAPPDATA%\win-05410-n\state.ini` stores power-plan **GUIDs only** — no personal data.
+
+## Keywords
+
+AutoHotkey v2 · Windows 10/11 · clamshell mode · lid-closed / lid-shut · keep laptop awake · prevent sleep on lid close · external-monitor-only · disable lid-close sleep · caps-lock toggle · blackout overlay · monitor power-off / DPMS · powrprof.dll · power plan · tray utility · no admin.
 
 ## License
 
