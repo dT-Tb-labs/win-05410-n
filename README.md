@@ -2,7 +2,7 @@
 
 **Keep a Windows laptop awake with the lid closed — only while Caps Lock is ON — black out all monitors on lid close, and physically power the monitors off after a few minutes of no input.**
 
-A single-file [AutoHotkey v2](https://www.autohotkey.com/) tray tool. **The tray/notification UI is in Japanese** (the tool works regardless of your Windows language; only the message text is Japanese).
+A single-file [AutoHotkey v2](https://www.autohotkey.com/) tray tool. UI messages are in English.
 
 > 日本語の説明は [下の「日本語」セクション](#日本語) にあります。
 
@@ -44,11 +44,11 @@ Tested on: Windows 11, internal + HDMI external display, Modern Standby (S0) har
    ```
    `AutoHotkey64.exe` location varies, e.g. `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` or `%LOCALAPPDATA%\Programs\AutoHotkey\v2\AutoHotkey64.exe`.
 
-It runs in the tray (tooltip shows "待機中 / 抑止中" = idle / active).
+It runs in the tray (tooltip shows "Idle" / "Active").
 
 ### Start automatically at logon
 
-On **first run** the tool asks (once) whether to register itself to run at logon. You can also toggle it any time from the **tray menu → "ログオン時に自動起動"** (checkmark = registered). It creates/removes a shortcut in your Startup folder pointing at the current script — no admin needed.
+On **first run** the tool asks (once) whether to register itself to run at logon. You can also toggle it any time from the **tray menu → "Start at logon"** (checkmark = registered). It creates/removes a shortcut in your Startup folder pointing at the current script — no admin needed.
 
 Prefer to do it manually? `Win + R` → `shell:startup`, then create a shortcut whose **Target** is `"<path to AutoHotkey64.exe>" "<path to win-05410-n.ahk>"`.
 
@@ -73,7 +73,7 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 ### Uninstall (in this order)
 
-1. Turn off auto-start from the tray menu ("ログオン時に自動起動"), or delete the Startup shortcut.
+1. Turn off auto-start from the tray menu ("Start at logon"), or delete the Startup shortcut.
 2. **Exit normally** from the tray icon (this runs the restore).
 3. Run `/cleanup` once, just in case.
 4. Optionally delete `%LOCALAPPDATA%\win-05410-n\`.
@@ -106,7 +106,7 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 # 日本語
 
-**Caps Lock を ON にしている間だけ、ノートPCの蓋を閉じてもスリープしないようにする常駐ツール。** 蓋を閉じると全モニターを黒い全画面で覆い、数分間無操作ならモニターを実際に電源オフにする。単一ファイルの [AutoHotkey v2](https://www.autohotkey.com/) 製。**トレイ/通知のUIは日本語**(機能はWindowsの言語に依存しない)。
+**Caps Lock を ON にしている間だけ、ノートPCの蓋を閉じてもスリープしないようにする常駐ツール。** 蓋を閉じると全モニターを黒い全画面で覆い、数分間無操作ならモニターを実際に電源オフにする。単一ファイルの [AutoHotkey v2](https://www.autohotkey.com/) 製。UIメッセージは英語(この日本語READMEは説明用)。
 
 ## 何をするか
 
@@ -141,11 +141,11 @@ It restores the original plan from the journal if present; otherwise it just wri
 3. ダブルクリック、または `"<AutoHotkey64.exe のパス>" "<win-05410-n.ahk のパス>"` で起動。
    - AutoHotkey64.exe の場所例: `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` / `%LOCALAPPDATA%\Programs\AutoHotkey\v2\AutoHotkey64.exe`
 
-タスクトレイに常駐(ツールチップで「待機中 / 抑止中」)。
+タスクトレイに常駐(ツールチップは "Idle" / "Active")。
 
 ### ログオン時に自動起動
 
-**初回起動時**に「ログオン時に自動起動するか」を1度だけ尋ねる。**トレイメニュー →「ログオン時に自動起動」**でいつでも切替可(チェック=登録中)。現在のスクリプトを指すショートカットをスタートアップフォルダに作成/削除する(管理者権限不要)。
+**初回起動時**に自動起動登録するかを1度だけ尋ねる。**トレイメニュー →「Start at logon」**でいつでも切替可(チェック=登録中)。現在のスクリプトを指すショートカットをスタートアップフォルダに作成/削除する(管理者権限不要)。
 
 手動でやるなら `Win + R` → `shell:startup` で、リンク先を `"<AutoHotkey64.exe>" "<win-05410-n.ahk>"` にしたショートカットを置く。
 
@@ -164,7 +164,7 @@ It restores the original plan from the journal if present; otherwise it just wri
 
 ### アンインストール(この順で)
 
-1. トレイメニュー「ログオン時に自動起動」をオフ(またはスタートアップのショートカット削除)。
+1. トレイメニュー「Start at logon」をオフ(またはスタートアップのショートカット削除)。
 2. トレイから**通常終了**(復元が走る)。
 3. 念のため `/cleanup` を1回。
 4. 必要なら `%LOCALAPPDATA%\win-05410-n\` 削除。

@@ -79,7 +79,7 @@ lastLidState := 1     ; 1=開いている(既定)。0=閉じている。last(抑
 ; --- 保存先(A_LocalAppDataではなくEnvGetを使う。空値・作成失敗を検証する) ---
 localAppData := EnvGet("LOCALAPPDATA")
 if (localAppData = "") {
-    TrayTip("win-05410-n: LOCALAPPDATA が取得できないため一時フォルダを使います。", "win-05410-n - 警告")
+    TrayTip("win-05410-n: LOCALAPPDATA is unavailable; using a temp folder.", "win-05410-n - Warning")
     localAppData := A_Temp
 }
 dataDir   := localAppData "\win-05410-n"
@@ -87,7 +87,7 @@ try {
     if !DirExist(dataDir)
         DirCreate(dataDir)
 } catch as e {
-    TrayTip("win-05410-n: データフォルダを作成できませんでした(" e.Message ")。終了します。", "win-05410-n - エラー")
+    TrayTip("win-05410-n: Could not create the data folder (" e.Message "). Exiting.", "win-05410-n - Error")
     ExitApp()
 }
 stateFile := dataDir "\state.ini"
@@ -177,8 +177,8 @@ ShouldEmergencyStop(bat) {
 
 BatteryReasonText(bat) {
     if !bat.ok
-        return "バッテリー情報を取得できなかったため安全側に停止しました"
-    return "バッテリー残量が低いため(" bat.percent "%)"
+        return "battery status unavailable (failing safe)"
+    return "battery low (" bat.percent "%)"
 }
 
 ; 無人稼働中に処理を止めないよう、通常の通知は全てTrayTip(非ブロッキング)で行う
@@ -187,12 +187,12 @@ ShowOnce(msg, isError := true) {
     if (msg = lastErrorShown)
         return
     lastErrorShown := msg
-    TrayTip(msg, isError ? "win-05410-n - エラー" : "win-05410-n")
+    TrayTip(msg, isError ? "win-05410-n - Error" : "win-05410-n")
 }
 
 ; サーキットブレーカー発動など「もう自動では続行しない」場面でのみブロッキング表示を使う
 ShowFatal(msg) {
-    try MsgBox(msg, "win-05410-n - 要確認", "IconX")
+    try MsgBox(msg, "win-05410-n - Attention", "IconX")
 }
 
 ClearShown() {
@@ -203,8 +203,8 @@ ClearShown() {
 
 UpdateTip(on) {
     A_IconTip := on
-        ? "win-05410-n: 抑止中（蓋を閉じてもスリープしません）"
-        : "win-05410-n: 待機中"
+        ? "win-05410-n: Active (lid-close won't sleep)"
+        : "win-05410-n: Idle"
 }
 
 ; =========================================================================
@@ -253,22 +253,22 @@ UnregisterStartup() {
 
 UpdateStartupMenuCheck() {
     if IsStartupRegistered()
-        A_TrayMenu.Check("ログオン時に自動起動")
+        A_TrayMenu.Check("Start at logon")
     else
-        A_TrayMenu.Uncheck("ログオン時に自動起動")
+        A_TrayMenu.Uncheck("Start at logon")
 }
 
 ToggleStartup(*) {
     if IsStartupRegistered() {
         if UnregisterStartup()
-            TrayTip("win-05410-n: 自動起動を解除しました。", "win-05410-n")
+            TrayTip("win-05410-n: Auto-start disabled.", "win-05410-n")
         else
-            TrayTip("win-05410-n: 自動起動の解除に失敗しました。", "win-05410-n - エラー")
+            TrayTip("win-05410-n: Failed to disable auto-start.", "win-05410-n - Error")
     } else {
         if RegisterStartup()
-            TrayTip("win-05410-n: 自動起動に登録しました(次回ログオンから)。", "win-05410-n")
+            TrayTip("win-05410-n: Auto-start enabled (from next logon).", "win-05410-n")
         else
-            TrayTip("win-05410-n: 自動起動の登録に失敗しました。", "win-05410-n - エラー")
+            TrayTip("win-05410-n: Failed to enable auto-start.", "win-05410-n - Error")
     }
     UpdateStartupMenuCheck()
 }
@@ -277,7 +277,7 @@ ToggleStartup(*) {
 SetupStartupMenu() {
     global dataDir
     A_TrayMenu.Add()  ; 区切り線
-    A_TrayMenu.Add("ログオン時に自動起動", ToggleStartup)
+    A_TrayMenu.Add("Start at logon", ToggleStartup)
     UpdateStartupMenuCheck()
 
     marker := dataDir "\.installed"
@@ -286,7 +286,7 @@ SetupStartupMenu() {
     try FileAppend("1", marker)
     if IsStartupRegistered()
         return  ; 既に(手動等で)登録済みなら尋ねない
-    res := MsgBox("win-05410-n をログオン時に自動起動するよう登録しますか?`n(あとでトレイメニューからいつでも変更できます)", "win-05410-n - セットアップ", "YesNo Icon?")
+    res := MsgBox("Register win-05410-n to start automatically at logon?`n(You can change this any time from the tray menu.)", "win-05410-n - Setup", "YesNo Icon?")
     if (res = "Yes")
         RegisterStartup()
     UpdateStartupMenuCheck()
@@ -616,7 +616,7 @@ Activate() {
     ; 解消しない構造的な状態なので、呼び出し側でretryCountを加算させないフラグを立てる。
     if VerifyLidZero(cur) {
         lastActivateBlocked := true
-        ShowOnce("win-05410-n: 現在の電源プランが既に蓋閉じ無効化されています。手動でご確認ください。")
+        ShowOnce("win-05410-n: The current power plan already has lid-close disabled. Please check manually.")
         return false
     }
 
@@ -672,7 +672,7 @@ Deactivate() {
             ; オーナーシップ確認不能(ユーザー設定の可能性)は設計上リトライしても解消しない。
             ; 無限リトライでサーキットブレーカーを誤発動させず、一度だけ警告して諦める。
             try FileMove(stateFile, stateFile ".corrupt-" A_Now, 1)
-            ShowOnce("win-05410-n: 状態ファイルが壊れていました。現在の電源プランは自動復旧の対象外です。手動でご確認ください(`win-05410-n.ahk /cleanup` 推奨)。", false)
+            ShowOnce("win-05410-n: The state file was corrupt. The current power plan is not eligible for auto-recovery. Please check manually (`win-05410-n.ahk /cleanup` recommended).", false)
             return true
         }
         if (result = "fixed" || result = "already_ok") {
@@ -703,7 +703,7 @@ Deactivate() {
         result := FallbackRestoreLidSleep()
         if (result = "not_owned") {
             try FileMove(stateFile, stateFile ".untrusted-" A_Now, 1)
-            ShowOnce("win-05410-n: 電源プランのオーナーシップを確認できず自動復旧できませんでした。手動でご確認ください(`win-05410-n.ahk /cleanup` 推奨)。", false)
+            ShowOnce("win-05410-n: Could not verify power-plan ownership; auto-recovery skipped. Please check manually (`win-05410-n.ahk /cleanup` recommended).", false)
             return true
         }
         if (result = "fixed" || result = "already_ok") {
@@ -726,7 +726,7 @@ Deactivate() {
 TrySuspend() {
     ok := DllCall("PowrProf.dll\SetSuspendState", "UChar", 0, "UChar", 0, "UChar", 0, "UChar")
     if !ok
-        ShowOnce("win-05410-n: 自動スリープに失敗しました。バッテリー残量に注意してください。")
+        ShowOnce("win-05410-n: Auto-sleep failed. Watch your battery level.")
 }
 
 ; =========================================================================
@@ -778,20 +778,20 @@ RunCleanup() {
     st := ReadState()
     if (st != "" && !st.corrupt) {
         if Deactivate() {
-            MsgBox("win-05410-n: 電源プランを復元しました。", "win-05410-n - cleanup", "Iconi")
+            MsgBox("win-05410-n: Power plan restored.", "win-05410-n - cleanup", "Iconi")
             return
         }
     }
 
     switch FallbackRestoreLidSleep() {
         case "already_ok":
-            MsgBox("win-05410-n: 現在の電源プランは正常です(蓋閉じ=有効)。対応不要です。", "win-05410-n - cleanup", "Iconi")
+            MsgBox("win-05410-n: The current power plan is fine (lid-close = enabled). Nothing to do.", "win-05410-n - cleanup", "Iconi")
         case "fixed":
-            MsgBox("win-05410-n: 蓋閉じ設定をスリープ(既定)に戻しました。元のプラン名は復元できませんが、蓋を閉じれば正常にスリープします。", "win-05410-n - cleanup", "Iconi")
+            MsgBox("win-05410-n: Restored the lid-close action to Sleep (default). The original plan name can't be recovered, but closing the lid will sleep normally.", "win-05410-n - cleanup", "Iconi")
         case "not_owned":
-            MsgBox("win-05410-n: 現在のプランは蓋閉じが無効化されていますが、win-05410-nが作成したものとは確認できませんでした(ユーザーが意図的に設定した可能性があるため変更していません)。設定→電源とスリープ→追加の電源設定 から内容をご確認ください。", "win-05410-n - cleanup", "Icon!")
+            MsgBox("win-05410-n: The current plan has lid-close disabled, but it can't be confirmed as created by win-05410-n (you may have set it intentionally, so it was left unchanged). Check via Settings -> Power & sleep -> Additional power settings.", "win-05410-n - cleanup", "Icon!")
         default:
-            MsgBox("win-05410-n: アクティブな電源プランを取得または復旧できませんでした。設定→電源とスリープ からご確認ください。", "win-05410-n - cleanup", "IconX")
+            MsgBox("win-05410-n: Could not read or restore the active power plan. Check via Settings -> Power & sleep.", "win-05410-n - cleanup", "IconX")
     }
 }
 
@@ -812,11 +812,11 @@ StartupSelfHeal() {
             ; 確認できれば(蓋閉じ=0 かつ 表示名マーカー一致)、放置せず自動で復旧を試みる。
             switch FallbackRestoreLidSleep() {
                 case "fixed":
-                    TrayTip("win-05410-n: 前回の状態ファイルが壊れていましたが、蓋閉じ設定をスリープ(既定)に自動復旧しました。", "win-05410-n - 警告")
+                    TrayTip("win-05410-n: The previous state file was corrupt, but the lid-close action was auto-recovered to Sleep (default).", "win-05410-n - Warning")
                 case "not_owned":
-                    TrayTip("win-05410-n: 前回の状態ファイルが壊れていました。現在の電源プランは自動復旧の対象外です。電源プランを手動でご確認ください(または `win-05410-n.ahk /cleanup` を実行)。", "win-05410-n - 警告")
+                    TrayTip("win-05410-n: The previous state file was corrupt. The current power plan is not eligible for auto-recovery. Please check it manually (or run `win-05410-n.ahk /cleanup`).", "win-05410-n - Warning")
                 default:
-                    TrayTip("win-05410-n: 前回の状態ファイルが壊れていたため退避しました。電源プランを手動でご確認ください(または `win-05410-n.ahk /cleanup` を実行)。", "win-05410-n - 警告")
+                    TrayTip("win-05410-n: The previous state file was corrupt and has been set aside. Please check the power plan manually (or run `win-05410-n.ahk /cleanup`).", "win-05410-n - Warning")
             }
             return 0
         }
@@ -837,10 +837,10 @@ StartupSelfHeal() {
         if Deactivate()
             return 0
 
-        TrayTip("win-05410-n: 前回の電源プランを復元できませんでした。自動的に再試行します。", "win-05410-n - 警告")
+        TrayTip("win-05410-n: Could not restore the previous power plan. Retrying automatically.", "win-05410-n - Warning")
         return 1  ; last=1 にしておき、次Tickの通常リトライ経路(last=1&&!on)に任せる
     } catch as e {
-        TrayTip("win-05410-n: 起動処理中にエラーが発生しました(" e.Message ")。", "win-05410-n - エラー")
+        TrayTip("win-05410-n: An error occurred during startup (" e.Message ").", "win-05410-n - Error")
         return 0
     }
 }
@@ -858,7 +858,7 @@ OnMessage(0x007E, OnDisplayChange)  ; WM_DISPLAYCHANGE: モニター構成変更
 
 lidNotifyHandle := RegisterLidNotification()
 if (lidNotifyHandle = 0)
-    TrayTip("win-05410-n: 蓋開閉イベントの検知に失敗しました。スリープ抑止のみ有効で、外部モニターの自動消灯には追従しません。", "win-05410-n - 警告")
+    TrayTip("win-05410-n: Failed to register lid open/close events. Only sleep suppression is active; the blackout overlay won't follow lid events.", "win-05410-n - Warning")
 else
     OnMessage(WM_POWERBROADCAST, OnPowerBroadcast)
 
@@ -884,8 +884,8 @@ Tick() {
             try HideBlackout()
             last := 0  ; ShowFatalのMsgBox待機中もOnPowerBroadcastがオーバーレイを追従させないようにする
             msg := restored
-                ? "win-05410-n: エラーが連続したため安全のため停止しました。電源プランは元に戻しました。"
-                : "win-05410-n: エラーが連続したため安全のため停止しました。電源プランを手動でご確認ください(タスクバーの電源アイコン、または `win-05410-n.ahk /cleanup`)。"
+                ? "win-05410-n: Stopped for safety after repeated errors. The power plan has been restored."
+                : "win-05410-n: Stopped for safety after repeated errors. Please check the power plan manually (taskbar power icon, or `win-05410-n.ahk /cleanup`)."
             ShowFatal(msg)
             ; サーキットブレーカー発動後はタイマーが止まった無反応なトレイアイコンを残さない
             ExitApp()
@@ -902,7 +902,7 @@ Tick() {
                 ClearShown()
             } else {
                 retryCount += 1
-                ShowOnce("win-05410-n: 電源プランの復元に失敗しました。自動再試行中です。タスクバーの電源アイコンからも手動で戻せます。")
+                ShowOnce("win-05410-n: Failed to restore the power plan. Retrying automatically. You can also restore it manually from the taskbar power icon.")
             }
             return
         }
@@ -922,7 +922,7 @@ Tick() {
                 HideBlackout()
                 last := 0
                 UpdateTip(0)
-                ShowOnce("win-05410-n: 電源プランが外部要因で変更されたため抑止を解除しました。再度Caps Lockで有効化してください。", false)
+                ShowOnce("win-05410-n: The power plan was changed externally, so suppression was released. Toggle Caps Lock again to re-enable.", false)
                 return
             }
 
@@ -939,7 +939,7 @@ Tick() {
                     TrySuspend()
                 } else {
                     retryCount += 1
-                    ShowOnce("win-05410-n: " BatteryReasonText(bat) "自動停止しようとしましたが電源プラン復元に失敗しました。手動確認してください。")
+                    ShowOnce("win-05410-n: " BatteryReasonText(bat) "; tried to stop but power-plan restore failed. Please check manually.")
                 }
             }
             return
@@ -949,7 +949,7 @@ Tick() {
             bat := GetBatteryInfo()
             if ShouldEmergencyStop(bat) {
                 SetCapsLockState("Off")
-                ShowOnce("win-05410-n: " BatteryReasonText(bat) "有効化しませんでした。", false)
+                ShowOnce("win-05410-n: " BatteryReasonText(bat) "; did not enable.", false)
                 return
             }
             if Activate() {
@@ -965,7 +965,7 @@ Tick() {
                 ; 再試行しても解消しない構造的な状態なので、サーキットブレーカーを誤発動させない。
                 ; Activate()側で既に警告表示済みのため、ここでは重ねて表示・カウントしない。
                 retryCount += 1
-                ShowOnce("win-05410-n: 有効化に失敗しました。自動的に再試行します。")
+                ShowOnce("win-05410-n: Failed to enable. Retrying automatically.")
             }
             return
         }
@@ -974,7 +974,7 @@ Tick() {
     } catch as e {
         ; 例外発生時も retryCount を必ず加算する(加算漏れは無制限リトライ=孤児プラン増殖につながる)
         retryCount += 1
-        ShowOnce("win-05410-n: 予期しないエラーが発生しました(" e.Message ")。")
+        ShowOnce("win-05410-n: An unexpected error occurred (" e.Message ").")
     }
 }
 
