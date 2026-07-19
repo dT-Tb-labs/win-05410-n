@@ -898,9 +898,13 @@ else
 
 last := StartupSelfHeal()
 UpdateTip(last)
-SetupStartupMenu()
 SetTimer(Tick, 1000)
 Tick()  ; SetTimerの初回発火(最大1秒後)を待たず、起動直後の状態を即座に評価する
+; SetupStartupMenu() は初回起動時にブロッキングなYesNo MsgBoxを出すため、必ず SetTimer/Tick の
+; 後に呼ぶ。先に呼ぶと、ユーザーがダイアログに答えるまで Tick が始まらず(ダイアログが別モニタ/背後
+; だと気づかれず)、Caps Lock に無反応で「止まった」ように見えてしまう。MsgBox はモーダルでも
+; メッセージポンプを回すので、この位置なら表示中もタイマーは動きCapsLockに反応する。
+SetupStartupMenu()
 
 Tick() {
     global last, retryCount, MAX_RETRY, lastLidState, lastActivateBlocked
