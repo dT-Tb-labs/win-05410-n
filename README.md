@@ -15,11 +15,12 @@ A single-file [AutoHotkey v2](https://www.autohotkey.com/) tray tool. UI message
 - While **Caps Lock is ON**, closing the lid does **not** put the PC to sleep.
 - Turning **Caps Lock OFF** restores your original power plan.
 - While active, closing the lid covers **all monitors (including external HDMI displays) with a full-screen black overlay**, and opening the lid removes it. This is an instant visual blackout; it does not touch display power at that moment.
-- While active, after **a set idle time (default 5 minutes) with no keyboard/mouse input**, the OS turns off all monitors via its normal idle path (real power saving). The system stays awake, so background work keeps running. Any input restores the display.
+- **Remote-safe mode (`REMOTE_SAFE`, default `true`).** While active, the tool holds `ES_DISPLAY_REQUIRED` to keep the display powered, so the machine never enters the display-off / **Modern Standby (S0)** connected-standby path that would otherwise throttle the network and drop a live remote session (Claude Code / SSH / RDP). This is the robust "don't touch my remote connection" guarantee — `ES_SYSTEM_REQUIRED` alone can't prevent S0 connected-standby. **Trade-off:** the idle real-power-off below is disabled while active (backlight stays on); the lid-close black overlay still blacks out the screen. Set `REMOTE_SAFE := false` to restore the old power-saving behavior.
+- (When `REMOTE_SAFE := false`) after **a set idle time (default 5 minutes) with no keyboard/mouse input**, the OS turns off all monitors via its normal idle path (real power saving). The system stays awake, so background work keeps running. Any input restores the display.
   - It does **not** use `SC_MONITORPOWER` (which drops Modern-Standby machines to full standby). It relies on the OS idle display-off (DPMS), which is safe.
   - The delay is the `DISPLAY_OFF_SECONDS` constant near the top of the script (default `300`). Set `0` to disable and inherit your plan's display-off setting.
   - **Important:** while any app holds a *DISPLAY power request* (screen capture, video playback, some conferencing apps, anything using `ES_DISPLAY_REQUIRED`), Windows keeps the display on and ignores this timeout. Check holders with `powercfg /requests` (admin). **The black overlay still blacks out the screen on lid close even in that case.**
-- While active, the wireless adapter is pinned to **Maximum Performance (power-saving off)** in the temporary plan. On **Modern Standby (S0)** laptops the display turning off can drop Wi‑Fi into power-saving and break a live remote connection (SSH / RDP / Claude Code) — `ES_SYSTEM_REQUIRED` can't prevent S0 connected-standby. Keeping the radio awake avoids that. Toggle with the `KEEP_WIFI_AWAKE` constant (default `true`); the change lives only in the temporary plan and is discarded on Caps OFF.
+- While active, the wireless adapter is also pinned to **Maximum Performance (power-saving off)** in the temporary plan (belt-and-suspenders alongside remote-safe mode). Toggle with the `KEEP_WIFI_AWAKE` constant (default `true`); the change lives only in the temporary plan and is discarded on Caps OFF.
 - If the battery is low (default ≤15% and AC not confirmed), it disengages on its own to stay safe.
 
 ### Safety-oriented design
@@ -120,11 +121,12 @@ AutoHotkey v2 · Windows 10/11 · clamshell mode · lid-closed / lid-shut · kee
 - **Caps Lock ON** の間だけ「蓋を閉じてもスリープしない」を有効化。
 - **Caps Lock OFF** で元の電源プランに戻す。
 - 有効化中に蓋を閉じると全モニター(外部HDMI含む)を**黒い全画面オーバーレイ**で覆い、開けると戻す。即時の見た目の暗転で、この瞬間はディスプレイ電源には触れない。
-- 有効化中、**一定時間(既定5分)無操作**なら、OS標準のアイドル経路で全モニターを実際に電源オフにする(システムは起きたまま=裏の処理は継続)。入力で復帰。
+- **リモート無影響モード(`REMOTE_SAFE`, 既定`true`)。** 抑止中は `ES_DISPLAY_REQUIRED` を立ててディスプレイを常時オンに保ち、**Modern Standby(S0)** の画面オフ→接続待機経路そのものに入らせない。これによりリモート接続(Claude Code / SSH / RDP)が構造的に切れない(`ES_SYSTEM_REQUIRED` だけではS0接続待機を止められない)。**代償**:下記のアイドル実電源オフ(省電力)は稼働中無効(バックライト点灯継続)。蓋閉じの黒オーバーレイは従来通り出る。`REMOTE_SAFE := false` で従来の省電力動作に戻す。
+- (`REMOTE_SAFE := false` の場合)**一定時間(既定5分)無操作**なら、OS標準のアイドル経路で全モニターを実際に電源オフにする(システムは起きたまま=裏の処理は継続)。入力で復帰。
   - `SC_MONITORPOWER`(Modern Standby機でシステムごとスタンバイに落ちる)は使わず、OSのアイドル・ディスプレイオフ(DPMS)に載せる。
   - 秒数はスクリプト冒頭 `DISPLAY_OFF_SECONDS`(既定300)。`0` で無効化(元プラン設定を継承)。
   - **重要**: 他アプリが「DISPLAY電源要求」(画面キャプチャ・動画再生・一部会議アプリ・`ES_DISPLAY_REQUIRED` 使用アプリ)を保持中は、Windows仕様でこのタイムアウトが無視され実電源オフにならない(`powercfg /requests` で確認)。**その場合でも蓋閉じ時の黒オーバーレイで見た目は暗転する。**
-- 抑止中は一時プラン側でワイヤレスアダプタを**最大パフォーマンス(省電力オフ)**に固定する。**Modern Standby(S0)機**では画面オフを機にWi‑Fiが省電力へ落ち、リモート接続(SSH / RDP / Claude Code)が切れることがある(`ES_SYSTEM_REQUIRED`ではS0接続待機を止められない)。無線を寝かせないことで回避する。冒頭の `KEEP_WIFI_AWAKE`(既定`true`)で切替可能。変更は一時プランにのみ入り、Caps OFF で破棄される。
+- 抑止中は一時プラン側でワイヤレスアダプタも**最大パフォーマンス(省電力オフ)**に固定する(リモート無影響モードの二重の保険)。冒頭の `KEEP_WIFI_AWAKE`(既定`true`)で切替可能。変更は一時プランにのみ入り、Caps OFF で破棄される。
 - バッテリー残量が低い(既定15%以下・AC未確認)場合は自ら抑止解除。
 
 ### 設計上の要点(安全性)

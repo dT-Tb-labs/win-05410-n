@@ -64,9 +64,18 @@ KEEP_WIFI_AWAKE := true
 SUB_WIFI := "19cbb8fa-5279-450e-9fac-8a3d5fea2742"
 WIFI_PSM := "12bbebe6-58d6-4636-95bb-3217ef867c1a"
 
-ES_CONTINUOUS      := 0x80000000
-ES_SYSTEM_REQUIRED := 0x00000001
-awake  := ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+; リモート無影響モード。true の間、抑止中は ES_DISPLAY_REQUIRED も立ててディスプレイを常時オンに
+; 保つ。Modern Standby(S0)機は画面オフを機に接続待機へ落ちてネットワークが絞られ、リモート接続
+; (Claude Code / SSH / RDP)が切れる。ES_SYSTEM_REQUIRED だけではS0接続待機を止められないので、
+; 画面オフ経路そのものに入らせないことで構造的に切断を防ぐ。
+; 代償: 稼働中はツールのアイドル・ディスプレイ実電源オフ(省電力)が無効になる(バックライト点灯継続)。
+; 蓋閉じ時の黒画面オーバーレイは従来通り出るため見た目は暗転する。false にすると従来動作(省電力優先)。
+REMOTE_SAFE := true
+
+ES_CONTINUOUS        := 0x80000000
+ES_SYSTEM_REQUIRED   := 0x00000001
+ES_DISPLAY_REQUIRED  := 0x00000002
+awake  := ES_CONTINUOUS | ES_SYSTEM_REQUIRED | (REMOTE_SAFE ? ES_DISPLAY_REQUIRED : 0)
 normal := ES_CONTINUOUS
 
 LOW_BATTERY_THRESHOLD := 15  ; %。AC接続が確認できない状態でこれ以下ならwin-05410-nは自ら手を引く
@@ -546,7 +555,7 @@ CleanupScheme(guid) {
 ; 成功時は複製先GUIDを返す。失敗時は作成物をロールバックして "" を返す。
 CreateTempScheme(originalGuid) {
     global SUB_BUTTONS, LIDACTION, SUB_VIDEO, VIDEOIDLE, DISPLAY_OFF_SECONDS
-    global KEEP_WIFI_AWAKE, SUB_WIFI, WIFI_PSM
+    global KEEP_WIFI_AWAKE, SUB_WIFI, WIFI_PSM, REMOTE_SAFE
 
     if !IsGuid(originalGuid)
         return ""
@@ -599,7 +608,9 @@ CreateTempScheme(originalGuid) {
     ; ディスプレイ電源オフのアイドル秒数を短く設定する(ベストエフォート)。これで蓋を閉じて
     ; 入力が無ければ、OSが標準のアイドル経路で全モニターを実際に電源オフにする(SC_MONITORPOWER
     ; 不使用=Modern Standby誤爆なし)。書込み失敗しても抑止自体は成立するので致命的には扱わない。
-    if (DISPLAY_OFF_SECONDS > 0) {
+    ; REMOTE_SAFE時はディスプレイを常時オン(ES_DISPLAY_REQUIRED)に保つため、実電源オフの
+    ; 短縮タイムアウトは書かない(元プランの設定を継承。どのみち表示要求で電源オフは起きない)。
+    if (DISPLAY_OFF_SECONDS > 0 && !REMOTE_SAFE) {
         vidSubBuf := GuidToBuffer(SUB_VIDEO)
         vidSetBuf := GuidToBuffer(VIDEOIDLE)
         if (vidSubBuf != "" && vidSetBuf != "") {
