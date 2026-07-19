@@ -54,6 +54,16 @@ VIDEOIDLE := "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e"
 ; 蓋閉じ時の黒画面オーバーレイ(下記)で見た目は暗転する。`powercfg /requests` で保持元を確認できる。
 DISPLAY_OFF_SECONDS := 300  ; 5分
 
+; ワイヤレスアダプタの省電力モード(電源プラン内)。Modern Standby(S0)機では、画面オフを機に
+; 接続待機へ落ちてWi-Fi無線が省電力ポーリングに入り、リモート接続(SSH/RDP/Claude Code等)が
+; 切れることがある。ES_SYSTEM_REQUIREDではS0接続待機を止められないため、一時プラン側で無線を
+; 「最大パフォーマンス(=省電力オフ, 値0)」に固定し、稼働中だけ無線を寝かせないようにする。
+; 一時プランはOFF時に丸ごと削除するので元プランは無傷。false にするとこの制御をしない。
+; SUB_WIFI\WIFI_PSM = 「ワイヤレスアダプターの設定 > 省電力モード」。
+KEEP_WIFI_AWAKE := true
+SUB_WIFI := "19cbb8fa-5279-450e-9fac-8a3d5fea2742"
+WIFI_PSM := "12bbebe6-58d6-4636-95bb-3217ef867c1a"
+
 ES_CONTINUOUS      := 0x80000000
 ES_SYSTEM_REQUIRED := 0x00000001
 awake  := ES_CONTINUOUS | ES_SYSTEM_REQUIRED
@@ -536,6 +546,7 @@ CleanupScheme(guid) {
 ; 成功時は複製先GUIDを返す。失敗時は作成物をロールバックして "" を返す。
 CreateTempScheme(originalGuid) {
     global SUB_BUTTONS, LIDACTION, SUB_VIDEO, VIDEOIDLE, DISPLAY_OFF_SECONDS
+    global KEEP_WIFI_AWAKE, SUB_WIFI, WIFI_PSM
 
     if !IsGuid(originalGuid)
         return ""
@@ -594,6 +605,18 @@ CreateTempScheme(originalGuid) {
         if (vidSubBuf != "" && vidSetBuf != "") {
             DllCall("powrprof.dll\PowerWriteACValueIndex", "Ptr", 0, "Ptr", destBuf, "Ptr", vidSubBuf, "Ptr", vidSetBuf, "UInt", DISPLAY_OFF_SECONDS)
             DllCall("powrprof.dll\PowerWriteDCValueIndex", "Ptr", 0, "Ptr", destBuf, "Ptr", vidSubBuf, "Ptr", vidSetBuf, "UInt", DISPLAY_OFF_SECONDS)
+        }
+    }
+
+    ; ワイヤレスアダプタを「最大パフォーマンス(省電力オフ, 値0)」に固定する(ベストエフォート)。
+    ; Modern Standby機で画面オフ→接続待機時にWi-Fiが省電力へ落ちてリモート接続が切れるのを防ぐ。
+    ; 書込み失敗しても抑止自体は成立するので致命的には扱わない(無線サブグループが無い有線専用機等)。
+    if (KEEP_WIFI_AWAKE) {
+        wifiSubBuf := GuidToBuffer(SUB_WIFI)
+        wifiSetBuf := GuidToBuffer(WIFI_PSM)
+        if (wifiSubBuf != "" && wifiSetBuf != "") {
+            DllCall("powrprof.dll\PowerWriteACValueIndex", "Ptr", 0, "Ptr", destBuf, "Ptr", wifiSubBuf, "Ptr", wifiSetBuf, "UInt", 0)
+            DllCall("powrprof.dll\PowerWriteDCValueIndex", "Ptr", 0, "Ptr", destBuf, "Ptr", wifiSubBuf, "Ptr", wifiSetBuf, "UInt", 0)
         }
     }
 
